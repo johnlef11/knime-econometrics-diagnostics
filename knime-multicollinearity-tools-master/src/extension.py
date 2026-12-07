@@ -1,3 +1,4 @@
+import os
 
 import logging
 
@@ -9,23 +10,15 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 LOGGER = logging.getLogger(__name__)
 
-ICONS_PATH = "icons/"
-
-
-multicollinearity_category = knext.category(
-    path="/community",
-    level_id="multicollinearity",
-    name="Multicollinearity Tools",
-    description="Nodes for multicollinearity and influence diagnostics.",
-    icon=ICONS_PATH + "viftol.png",
-)
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+ICONS_PATH = os.path.join(CURRENT_DIR, "..", "icons")
 
 
 @knext.node(
     name="VIF & TOL",  
     node_type=knext.NodeType.MANIPULATOR,
-    icon_path=ICONS_PATH + "viftol.png",
-    category=multicollinearity_category,
+    icon_path=os.path.join(ICONS_PATH, "viftol.png"),
+    category="/",
 )
 @knext.input_table(
     name="Input Data",
@@ -36,8 +29,22 @@ multicollinearity_category = knext.category(
     description="Feature-level VIF and TOL (1/VIF).",
 )
 class VIFNode:
-    """Computes VIF and TOL for selected numeric columns (or all numeric if none selected)."""
+    r"""Computes Variance Inflation Factor (VIF) and Tolerance (TOL) for selected numeric predictors.
 
+    This node evaluates multicollinearity among independent variables in a linear regression context.
+    For each selected numeric variable, it fits an auxiliary Ordinary Least Squares (OLS) regression
+    against all other predictors (including an intercept) and computes:
+
+    - **VIF:** 1 / (1 - R^2), measuring how much the variance of an estimated regression coefficient increases due to collinearity.
+    - **TOL (Tolerance):** 1 / VIF = 1 - R^2, representing the proportion of variance in the predictor not explained by the remaining predictors.
+
+    **Interpretation Guidelines:**
+    - **VIF < 5 (TOL > 0.2):** Low to moderate multicollinearity (generally acceptable).
+    - **5 <= VIF < 10:** Moderate to high multicollinearity; warrants further investigation.
+    - **VIF >= 10 (TOL <= 0.1):** Severe multicollinearity that may destabilize coefficient estimates.
+
+    *Note:* Missing values are dropped listwise prior to calculation, and constant (zero-variance) columns are automatically excluded.
+    """
     selected_columns = knext.MultiColumnParameter(
         label="Columns for VIF/TOL",
         description="Select predictors. If empty, all numeric columns are used.",
@@ -102,8 +109,8 @@ class VIFNode:
 @knext.node(
     name="Eigenvalues & Condition Index (CN)",
     node_type=knext.NodeType.MANIPULATOR,
-    icon_path=ICONS_PATH + "eigenvalues.png",
-    category=multicollinearity_category,
+    icon_path=os.path.join(ICONS_PATH, "eigenvalues.png"),
+    category="/",
 )
 @knext.input_table(
     name="Input Data",
@@ -114,6 +121,22 @@ class VIFNode:
     description="Standard collinearity diagnostics (Dimension, Eigenvalue, Condition Index).",
 )
 class EigenvaluesCNNode:
+    r"""Computes Eigenvalues and Condition Indices (CN) to diagnose multicollinearity in predictor matrices.
+
+    This node performs spectral collinearity diagnostics on the scaled design matrix of independent variables
+    (including an intercept term), aligned with standard statistical software methodologies (such as IBM SPSS).
+
+    **Methodology:**
+    1. Prepends a constant intercept column of ones to the selected numeric predictors (after listwise deletion of missing values).
+    2. Scales each column to unit length (Euclidean norm).
+    3. Computes the eigenvalues of the scaled cross-product matrix X'X, sorted in descending order.
+    4. Calculates the **Condition Index** for each dimension i as CN_i = sqrt(max_eigenvalue / eigenvalue_i).
+
+    **Interpretation Guidelines:**
+    - **CN < 15:** No serious collinearity issues.
+    - **15 <= CN <= 30:** Moderate multicollinearity.
+    - **CN > 30:** Strong/severe multicollinearity indicating near-linear dependencies among predictors.
+    """
     selected_columns = knext.MultiColumnParameter(
         label="Predictor Columns",
         description="Select the independent variables. DO NOT select the target (sales).",
@@ -168,8 +191,8 @@ class EigenvaluesCNNode:
 @knext.node(
     name="DFFITS (Influence Diagnostics)",
     node_type=knext.NodeType.MANIPULATOR,
-    icon_path=ICONS_PATH + "dffits.png",
-    category=multicollinearity_category,
+    icon_path=os.path.join(ICONS_PATH, "dffits.png"),
+    category="/",
 )
 @knext.input_table(
     name="Input Data",
@@ -180,8 +203,18 @@ class EigenvaluesCNNode:
     description="Observation-level DFFITS, threshold and flag (sorted by absolute DFFITS).",
 )
 class DFFITSNode:
-    """Fits an OLS model and computes DFFITS for each observation."""
+    r"""Fits an OLS regression model and computes DFFITS influence diagnostics for each observation.
 
+    DFFITS measures how much the predicted value for observation i changes when that specific
+    observation is excluded from the Ordinary Least Squares (OLS) model fit, scaled by the standard error
+    of the prediction.
+
+    **Outputs & Thresholds:**
+    - **DFFITS_Score:** Signed DFFITS value for each observation.
+    - **Abs_DFFITS:** Absolute magnitude |DFFITS_i| (results are sorted descending by this column).
+    - **Critical_Threshold:** Size-adjusted cutoff computed as 2 * sqrt(p / n), where p is the number of model parameters (including intercept) and n is the sample size.
+    - **Influence_Status:** Flags observations exceeding the critical threshold as High Influence, and others as Normal.
+    """
     target_column = knext.ColumnParameter(
         label="Target (dependent variable)",
         description="Select the dependent variable (numeric).",
@@ -283,8 +316,8 @@ class DFFITSNode:
 @knext.node(
     name="DFBETAS (Influence Diagnostics)",
     node_type=knext.NodeType.MANIPULATOR,
-    icon_path=ICONS_PATH + "dfbetas.png",
-    category=multicollinearity_category,
+    icon_path=os.path.join(ICONS_PATH, "dfbetas.png"),
+    category="/",
 )
 @knext.input_table(
     name="Input Data",
@@ -295,7 +328,18 @@ class DFFITSNode:
     description="Observation-parameter DFBETA values, threshold and flag (sorted by absolute DFBETA).",
 )
 class DFBETASNode:
-    """Fits an OLS model and computes DFBETAS for each observation and parameter."""
+    r"""Fits an OLS regression model and computes DFBETAS influence diagnostics for each observation and parameter.
+
+    DFBETAS measures the standardized difference in each estimated regression coefficient
+    (including the intercept) when observation i is omitted from the Ordinary Least Squares (OLS) estimation.
+    The output is reshaped into a long format pairing every observation (Original_Row_ID) with each model parameter (Variable_Name).
+
+    **Outputs & Thresholds:**
+    - **DFBETA_Value:** Signed standardized change in the parameter estimate.
+    - **Abs_DFBETA:** Absolute magnitude |DFBETA_ij| (results are sorted descending by this column).
+    - **Threshold_Limit:** Size-adjusted cutoff computed as 2 / sqrt(n), where n is the number of valid observations.
+    - **Influence_Flag:** Flags observation-parameter pairs exceeding the threshold as HIGH, and others as Normal.
+    """
 
     target_column = knext.ColumnParameter(
         label="Target (dependent variable)",
@@ -400,3 +444,4 @@ class DFBETASNode:
         out = out.sort_values("Abs_DFBETA", ascending=False).reset_index(drop=True)
 
         return knext.Table.from_pandas(out)
+
